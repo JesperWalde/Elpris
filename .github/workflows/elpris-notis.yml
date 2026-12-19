@@ -4,7 +4,7 @@ name: Elprisnotis
 # så räkna inte med sekundprecision.
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch: {}   # gör att du kan trycka "Run workflow" för att testa
 
 # Krävs för att schemalagda körningar ska få köras i ett privat repo.
