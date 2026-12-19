@@ -1,0 +1,42 @@
+name: Elprisnotis
+
+# Kör var 15:e minut. GitHub kan förskjuta scheman några minuter vid hög last,
+# så räkna inte med sekundprecision.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}   # gör att du kan trycka "Run workflow" för att testa
+
+# Krävs för att schemalagda körningar ska få köras i ett privat repo.
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    env:
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      MAX_ORE: "150"     # gräns i öre/kWh inkl. moms
+      AREA: "SE3"        # SE1-SE4
+      VAT: "0.25"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Kolla priset och skicka notis
+        run: python elpris_notis.py
+
+      # Exitkod 2 = priset för dagen är inte publicerat än. Det är inte ett fel,
+      # men vi vill se det i loggen utan att jobbet markeras som misslyckat.
+      - name: Tolka resultat
+        if: failure()
+        run: |
+          echo "Körningen misslyckades. Vanligaste orsaken är att"
+          echo "DISCORD_WEBHOOK_URL inte är satt som repository secret,"
+          echo "eller att webhook-URL:en har återkallats i Discord."
