@@ -1,10 +1,10 @@
 name: Elprisnotis
 
-# Kör var 15:e minut. GitHub kan förskjuta scheman några minuter vid hög last,
-# så räkna inte med sekundprecision.
+# Kör en gång i timmen, minut 7. Förskjutningen ger priset för den nya timmen
+# tid att hinna in, och undviker den mest belastade minuten i GitHubs kö.
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7 * * * *"
   workflow_dispatch: {}   # gör att du kan trycka "Run workflow" för att testa
 
 permissions:
