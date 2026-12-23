@@ -13,7 +13,7 @@ Miljövariabler:
 Avslutningskoder:
     0 = lyckat (oavsett om notis skickades)
     1 = fel vid hämtning eller skick
-    2 = morgondagens/dagens priser inte publicerade än
+    2 = priset för dagen är inte publicerat än (räknas INTE som fel i arbetsflödet)
 """
 
 from __future__ import annotations
@@ -23,9 +23,14 @@ import os
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
-API = "https://elprisetjustnu.se/api/v1/prices/{year}/{month:02d}-{day:02d}_{area}.json"
+API = "https://elprisetjustnu.se/api/v1/prices/{year}/{month:02d}/{day:02d}_{area}.json"
+
+# API:t adresseras med svensk kalenderdag, oavsett var skriptet körs.
+# GitHub Actions kör i UTC, så vi måste räkna i svensk tid uttryckligen.
+STOCKHOLM = ZoneInfo("Europe/Stockholm")
 
 
 def env_float(name: str, default: float) -> float:
@@ -40,7 +45,7 @@ def env_float(name: str, default: float) -> float:
 
 def fetch(area: str, day: datetime, timeout: int = 20) -> list[dict]:
     url = API.format(year=day.year, month=day.month, day=day.day, area=area)
-    req = urllib.request.Request(url, headers={"User-Agent": "elpris-notis/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "elpris-notis/1.1"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.load(resp)
     if not isinstance(data, list) or not data:
@@ -56,7 +61,7 @@ def price_field(entry: dict) -> float:
 
 
 def current_quarter(entries: list[dict]) -> dict | None:
-    """Returnerar posten vars tidsintervall innehåller nu."""
+    """Returnerar posten vars tidsintervall innehåller nu (UTC-jämförelse)."""
     now = datetime.now(timezone.utc)
     for e in entries:
         try:
@@ -71,7 +76,7 @@ def current_quarter(entries: list[dict]) -> dict | None:
 
 def fmt_local(iso: str) -> str:
     dt = datetime.fromisoformat(iso)
-    return dt.astimezone().strftime("%H:%M")
+    return dt.astimezone(STOCKHOLM).strftime("%H:%M")
 
 
 def send_discord(url: str, content: str) -> None:
@@ -81,7 +86,7 @@ def send_discord(url: str, content: str) -> None:
         data=payload,
         headers={
             "Content-Type": "application/json",
-            "User-Agent": "elpris-notis/1.0",
+            "User-Agent": "elpris-notis/1.1",
         },
         method="POST",
     )
@@ -105,31 +110,38 @@ def main() -> int:
     vat = env_float("VAT", 0.25)
     dry_run = os.environ.get("DRY_RUN", "").strip() == "1"
 
-    # API:t adresseras med svensk kalenderdag; använd lokal tid.
-    today = datetime.now(timezone.utc).astimezone()
+    now_local = datetime.now(STOCKHOLM)
+    today = now_local.date()
 
-    try:
-        entries = fetch(area, today)
-    except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            print(
-                f"Priserna för {today:%Y-%m-%d} i {area} finns inte än "
-                "(morgondagens priser publiceras oftast runt kl. 13). "
-                "Inget att göra, försöker igen nästa körning.",
-                file=sys.stderr,
-            )
-            return 2
-        print(f"FEL: HTTP {exc.code} vid hämtning.", file=sys.stderr)
-        return 1
-    except (urllib.error.URLError, ValueError, json.JSONDecodeError) as exc:
-        print(f"FEL: kunde inte hämta eller tolka priserna: {exc}", file=sys.stderr)
-        return 1
+    # Vid midnatt kan dagens fil vara tom eller saknas medan den publiceras.
+    # Prova dagens svenska datum, och fall tillbaka på gårdagen om ingen kvart matchar.
+    candidates = [today, today - timedelta(days=1)]
 
-    entry = current_quarter(entries)
+    entries = None
+    entry = None
+    used_day = None
+
+    for day in candidates:
+        try:
+            got = fetch(area, datetime(day.year, day.month, day.day))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                continue
+            print(f"FEL: HTTP {exc.code} vid hämtning.", file=sys.stderr)
+            return 1
+        except (urllib.error.URLError, ValueError, json.JSONDecodeError) as exc:
+            print(f"FEL: kunde inte hämta eller tolka priserna: {exc}", file=sys.stderr)
+            return 1
+
+        found = current_quarter(got)
+        if found is not None:
+            entries, entry, used_day = got, found, day
+            break
+
     if entry is None:
         print(
-            "Hittar ingen kvart som täcker nuvarande tidpunkt. "
-            "Dagens lista kan vara ofullständig ännu.",
+            f"Hittar ingen kvart som täcker nu ({now_local:%Y-%m-%d %H:%M} svensk tid) "
+            f"i {area}. Priserna för dagen är troligen inte publicerade än.",
             file=sys.stderr,
         )
         return 2
@@ -138,7 +150,7 @@ def main() -> int:
     inc_ore = ex_ore * (1 + vat)
 
     print(
-        f"{area} {fmt_local(entry['time_start'])}-{fmt_local(entry['time_end'])}: "
+        f"{area} {used_day} {fmt_local(entry['time_start'])}-{fmt_local(entry['time_end'])}: "
         f"{inc_ore:.1f} öre/kWh inkl. {vat:.0%} moms (gräns {max_ore:.0f})"
     )
 
@@ -162,6 +174,9 @@ def main() -> int:
 
     try:
         send_discord(webhook, message)
+    except urllib.error.HTTPError as exc:
+        print(f"FEL: Discord svarade HTTP {exc.code}. Är webhook-URL:en fortfarande giltig?", file=sys.stderr)
+        return 1
     except (urllib.error.URLError, ValueError) as exc:
         print(f"FEL: kunde inte skicka till Discord: {exc}", file=sys.stderr)
         return 1
