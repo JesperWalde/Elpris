@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
-Kollar elpriset för aktuell kvart och skickar en notis till Discord
-via webhook om priset är under en gräns.
+Kollar elpriset för aktuell kvart och skickar en notis till Discord när priset
+ligger under en gräns. Fristående: inget tillstånd sparas mellan körningar.
+
+Körs lämpligen en gång i timmen, så att meddelandet kommer ungefär en gång i
+timmen medan priset är under gränsen.
 
 Miljövariabler:
     DISCORD_WEBHOOK_URL   (krävs)  webhook-URL från Discord
@@ -46,7 +49,7 @@ def env_float(name: str, default: float) -> float:
 
 def fetch(area: str, day: datetime, timeout: int = 20) -> list[dict]:
     url = API.format(year=day.year, month=day.month, day=day.day, area=area)
-    req = urllib.request.Request(url, headers={"User-Agent": "elpris-notis/1.1"})
+    req = urllib.request.Request(url, headers={"User-Agent": "elpris-notis/1.3"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = json.load(resp)
     if not isinstance(data, list) or not data:
@@ -83,13 +86,11 @@ def fmt_local(iso: str) -> str:
 def streak_below(entries: list[dict], vat: float, max_ore: float) -> tuple[dict, dict] | None:
     """
     Räknar antalet kvartar i följd, från nu och framåt, som ligger under gränsen.
-
-    Returnerar (första kvarten i följden, sista kvarten i följden), eller None om
-    den innevarande kvarten ligger över gränsen.
+    Returnerar (första kvarten i följden, sista kvarten i följden), eller None
+    om den innevarande kvarten ligger över gränsen.
     """
     now = datetime.now(timezone.utc)
 
-    # Sortera på starttid och hitta innevarande kvart.
     def start_of(e: dict) -> datetime | None:
         try:
             return datetime.fromisoformat(e["time_start"])
@@ -137,7 +138,7 @@ def send_discord(url: str, content: str) -> None:
         data=payload,
         headers={
             "Content-Type": "application/json",
-            "User-Agent": "elpris-notis/1.1",
+            "User-Agent": "elpris-notis/1.3",
         },
         method="POST",
     )
@@ -197,8 +198,7 @@ def main() -> int:
         )
         return 2
 
-    ex_ore = price_field(entry) * 100
-    inc_ore = ex_ore * (1 + vat)
+    inc_ore = price_field(entry) * (1 + vat) * 100
 
     print(
         f"{area} {used_day} {fmt_local(entry['time_start'])}-{fmt_local(entry['time_end'])}: "
@@ -206,36 +206,35 @@ def main() -> int:
     )
 
     if inc_ore >= max_ore:
-        print("Över gränsen — ingen notis skickas.")
+        print("Priset är över gränsen — ingen notis.")
         return 0
 
     cheapest = min(entries, key=lambda e: price_field(e))
     cheapest_inc = price_field(cheapest) * (1 + vat) * 100
-    message = (
-        f"**Elpriset är nu {inc_ore:.1f} öre/kWh** inkl. moms "
-        f"({area}, {fmt_local(entry['time_start'])}\u2013{fmt_local(entry['time_end'])})\n"
-        f"Billigaste kvarten idag: {fmt_local(cheapest['time_start'])}"
-        f"\u2013{fmt_local(cheapest['time_end'])} ({cheapest_inc:.1f} öre/kWh)"
-    )
 
+    # Rubrik: priset just nu och tidsfönstret.
+    message = f"**{inc_ore:.0f} öre/kWh** · {fmt_local(entry['time_start'])}\u2013{fmt_local(entry['time_end'])}"
+
+    # Rad 2: hur länge det håller sig billigt.
     streak = streak_below(entries, vat, max_ore)
     if streak is not None:
         first, last = streak
-        antal = (
-            int(
-                (datetime.fromisoformat(last["time_end"])
-                 - datetime.fromisoformat(first["time_start"])).total_seconds()
-                // 900
-            )
+        antal = int(
+            (datetime.fromisoformat(last["time_end"])
+             - datetime.fromisoformat(first["time_start"])).total_seconds() // 900
         )
         message += (
-            f"\nUnder {max_ore:.0f} öre i följd: {antal} kvart"
-            f"{'ar' if antal != 1 else ''} "
-            f"({fmt_local(first['time_start'])}\u2013{fmt_local(last['time_end'])}), "
-            f"alltså ca {antal * 15} min"
+            f"\n**{antal * 15} min** under {max_ore:.0f} öre"
+            f" (till {fmt_local(last['time_end'])})"
         )
     else:
         message += f"\nPriset är inte under {max_ore:.0f} öre just nu."
+
+    # Rad 3: dagens billigaste kvart, som referens.
+    message += (
+        f"\nDagens lägsta: **{cheapest_inc:.0f} öre** "
+        f"kl. {fmt_local(cheapest['time_start'])}"
+    )
 
     if dry_run:
         print("DRY_RUN — skickar inte. Meddelandet hade varit:")
