@@ -80,24 +80,54 @@ def fmt_local(iso: str) -> str:
     return dt.astimezone(STOCKHOLM).strftime("%H:%M")
 
 
-def next_below(entries: list[dict], vat: float, max_ore: float) -> dict | None:
-    """Första kvarten EFTER nu som ligger under gränsen, annars None."""
+def streak_below(entries: list[dict], vat: float, max_ore: float) -> tuple[dict, dict] | None:
+    """
+    Räknar antalet kvartar i följd, från nu och framåt, som ligger under gränsen.
+
+    Returnerar (första kvarten i följden, sista kvarten i följden), eller None om
+    den innevarande kvarten ligger över gränsen.
+    """
     now = datetime.now(timezone.utc)
-    best = None
-    for e in entries:
+
+    # Sortera på starttid och hitta innevarande kvart.
+    def start_of(e: dict) -> datetime | None:
         try:
-            start = datetime.fromisoformat(e["time_start"])
+            return datetime.fromisoformat(e["time_start"])
+        except (KeyError, ValueError):
+            return None
+
+    ordered = [e for e in sorted(entries, key=lambda e: start_of(e) or now) if start_of(e)]
+
+    current_idx = None
+    for i, e in enumerate(ordered):
+        s = start_of(e)
+        try:
+            end = datetime.fromisoformat(e["time_end"])
         except (KeyError, ValueError):
             continue
-        if start <= now:
-            continue
+        if s <= now < end:
+            current_idx = i
+            break
+
+    if current_idx is None:
+        return None
+
+    try:
+        if price_field(ordered[current_idx]) * (1 + vat) * 100 >= max_ore:
+            return None
+    except ValueError:
+        return None
+
+    last_idx = current_idx
+    for j in range(current_idx + 1, len(ordered)):
         try:
-            inc = price_field(e) * (1 + vat) * 100
+            if price_field(ordered[j]) * (1 + vat) * 100 >= max_ore:
+                break
         except ValueError:
-            continue
-        if inc < max_ore and (best is None or start < datetime.fromisoformat(best["time_start"])):
-            best = e
-    return best
+            break
+        last_idx = j
+
+    return ordered[current_idx], ordered[last_idx]
 
 
 def send_discord(url: str, content: str) -> None:
@@ -188,16 +218,24 @@ def main() -> int:
         f"\u2013{fmt_local(cheapest['time_end'])} ({cheapest_inc:.1f} öre/kWh)"
     )
 
-    upcoming = next_below(entries, vat, max_ore)
-    if upcoming is not None:
-        up_inc = price_field(upcoming) * (1 + vat) * 100
+    streak = streak_below(entries, vat, max_ore)
+    if streak is not None:
+        first, last = streak
+        antal = (
+            int(
+                (datetime.fromisoformat(last["time_end"])
+                 - datetime.fromisoformat(first["time_start"])).total_seconds()
+                // 900
+            )
+        )
         message += (
-            f"\nNästa kvart under {max_ore:.0f} öre: "
-            f"{fmt_local(upcoming['time_start'])}\u2013{fmt_local(upcoming['time_end'])} "
-            f"({up_inc:.1f} öre/kWh)"
+            f"\nUnder {max_ore:.0f} öre i följd: {antal} kvart"
+            f"{'ar' if antal != 1 else ''} "
+            f"({fmt_local(first['time_start'])}\u2013{fmt_local(last['time_end'])}), "
+            f"alltså ca {antal * 15} min"
         )
     else:
-        message += f"\nIngen fler kvart idag under {max_ore:.0f} öre."
+        message += f"\nPriset är inte under {max_ore:.0f} öre just nu."
 
     if dry_run:
         print("DRY_RUN — skickar inte. Meddelandet hade varit:")
