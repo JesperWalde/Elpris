@@ -4,10 +4,9 @@ name: Elprisnotis
 # så räkna inte med sekundprecision.
 on:
   schedule:
-    - cron: "3,18,33,48 * * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch: {}   # gör att du kan trycka "Run workflow" för att testa
 
-# Krävs för att schemalagda körningar ska få köras i ett privat repo.
 permissions:
   contents: read
 
@@ -29,14 +28,21 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Exitkod 2 = priset för dagen är inte publicerat än (vanligt vid midnatt).
+      # Det är normalt, inte ett fel, så vi fångar den och fortsätter.
       - name: Kolla priset och skicka notis
+        id: koll
+        continue-on-error: true
         run: python elpris_notis.py
 
-      # Exitkod 2 = priset för dagen är inte publicerat än. Det är inte ett fel,
-      # men vi vill se det i loggen utan att jobbet markeras som misslyckat.
       - name: Tolka resultat
-        if: failure()
         run: |
+          kod="${{ steps.koll.outcome == 'success' && 0 || 1 }}"
+          if [ "$kod" -eq 0 ]; then
+            echo "Körningen gick igenom."
+            exit 0
+          fi
           echo "Körningen misslyckades. Vanligaste orsaken är att"
           echo "DISCORD_WEBHOOK_URL inte är satt som repository secret,"
           echo "eller att webhook-URL:en har återkallats i Discord."
+          exit 1
