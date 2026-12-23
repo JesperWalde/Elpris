@@ -37,7 +37,7 @@ Inställningar du kan ändra
 
 Felen vi stötte på
 
-DISCROD i stället för DISCORD. Felstavat hemlighetsnamn. Skriptet hittar då ingen webhook och avbryter med "DISCORDWEBHOOKURL är inte satt". 
+DISCROD i stället för DISCORD (kan ej stava..). Skriptet hittar då ingen webhook och avbryter med "DISCORDWEBHOOKURL är inte satt". 
 Felet ger inget eget meddelande om namnet variabeln blir bara tom. Jämför tecken för tecken om det händer igen.
 
 Tidszonen. GitHub Actions kör i UTC, men API:et adresseras med svenskt datum. 
