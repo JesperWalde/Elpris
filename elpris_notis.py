@@ -213,7 +213,10 @@ def main() -> int:
     cheapest_inc = price_field(cheapest) * (1 + vat) * 100
 
     # Rubrik: priset just nu och tidsfönstret.
-    message = f"**{inc_ore:.0f} öre/kWh** · {fmt_local(entry['time_start'])}\u2013{fmt_local(entry['time_end'])}"
+    # Inleds med en avskiljare och en tom rad, så att meddelandet skiljer sig
+    # från det föregående i kanalen.
+    message = "\u2015" * 16 + "\n\n"
+    message += f"**{inc_ore:.0f} öre/kWh** · {fmt_local(entry['time_start'])}\u2013{fmt_local(entry['time_end'])}"
 
     # Rad 2: hur länge det håller sig billigt.
     streak = streak_below(entries, vat, max_ore)
@@ -235,6 +238,10 @@ def main() -> int:
         f"\nDagens lägsta: **{cheapest_inc:.0f} öre** "
         f"kl. {fmt_local(cheapest['time_start'])}"
     )
+
+    # Avskiljare så att meddelandena skiljer sig åt i kanalen.
+    # Ändra antalet tecken här om du vill ha en kortare eller längre linje.
+    message += "\n" + ("\u2015" * 16)
 
     if dry_run:
         print("DRY_RUN — skickar inte. Meddelandet hade varit:")
