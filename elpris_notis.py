@@ -26,6 +26,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+# OBS: filnamnet är MÅNAD-DAG med bindestreck, t.ex. 2026/12-23_SE3.json.
 API = "https://elprisetjustnu.se/api/v1/prices/{year}/{month:02d}-{day:02d}_{area}.json"
 
 # API:t adresseras med svensk kalenderdag, oavsett var skriptet körs.
@@ -77,6 +78,26 @@ def current_quarter(entries: list[dict]) -> dict | None:
 def fmt_local(iso: str) -> str:
     dt = datetime.fromisoformat(iso)
     return dt.astimezone(STOCKHOLM).strftime("%H:%M")
+
+
+def next_below(entries: list[dict], vat: float, max_ore: float) -> dict | None:
+    """Första kvarten EFTER nu som ligger under gränsen, annars None."""
+    now = datetime.now(timezone.utc)
+    best = None
+    for e in entries:
+        try:
+            start = datetime.fromisoformat(e["time_start"])
+        except (KeyError, ValueError):
+            continue
+        if start <= now:
+            continue
+        try:
+            inc = price_field(e) * (1 + vat) * 100
+        except ValueError:
+            continue
+        if inc < max_ore and (best is None or start < datetime.fromisoformat(best["time_start"])):
+            best = e
+    return best
 
 
 def send_discord(url: str, content: str) -> None:
@@ -166,6 +187,17 @@ def main() -> int:
         f"Billigaste kvarten idag: {fmt_local(cheapest['time_start'])}"
         f"\u2013{fmt_local(cheapest['time_end'])} ({cheapest_inc:.1f} öre/kWh)"
     )
+
+    upcoming = next_below(entries, vat, max_ore)
+    if upcoming is not None:
+        up_inc = price_field(upcoming) * (1 + vat) * 100
+        message += (
+            f"\nNästa kvart under {max_ore:.0f} öre: "
+            f"{fmt_local(upcoming['time_start'])}\u2013{fmt_local(upcoming['time_end'])} "
+            f"({up_inc:.1f} öre/kWh)"
+        )
+    else:
+        message += f"\nIngen fler kvart idag under {max_ore:.0f} öre."
 
     if dry_run:
         print("DRY_RUN — skickar inte. Meddelandet hade varit:")
