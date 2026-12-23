@@ -36,13 +36,9 @@ jobs:
         run: python elpris_notis.py
 
       - name: Tolka resultat
+        if: steps.koll.outcome == 'failure'
         run: |
-          kod="${{ steps.koll.outcome == 'success' && 0 || 1 }}"
-          if [ "$kod" -eq 0 ]; then
-            echo "Körningen gick igenom."
-            exit 0
-          fi
-          echo "Körningen misslyckades. Vanligaste orsaken är att"
+          echo "Skriptet misslyckades. Vanligaste orsaken är att"
           echo "DISCORD_WEBHOOK_URL inte är satt som repository secret,"
           echo "eller att webhook-URL:en har återkallats i Discord."
           exit 1
