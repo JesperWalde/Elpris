@@ -26,7 +26,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-API = "https://elprisetjustnu.se/api/v1/prices/{year}/{month:02d}/{day:02d}_{area}.json"
+API = "https://elprisetjustnu.se/api/v1/prices/{year}/{month:02d}-{day:02d}_{area}.json"
 
 # API:t adresseras med svensk kalenderdag, oavsett var skriptet körs.
 # GitHub Actions kör i UTC, så vi måste räkna i svensk tid uttryckligen.
