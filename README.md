@@ -7,11 +7,11 @@ Finns positiva sidor av att bolla med AI om vad som är smidigast!
 
 Filerna
 
-.github/workflows/elpris-notis.yml — schemat och instruktionerna. 
+.github/workflows/elpris-notis.yml schemat och instruktionerna. 
 Kör elprisnotis.py var 15:e minut på GitHubs servrar, och skickar in hemligheten DISCORDWEBHOOKURL som miljövariabel. 
 Innehåller också gränsen (MAXORE: "150"), elområdet (AREA: "SE3") och momsen (VAT: "0.25"). Allt du vill justera ändrar du där.
 
-elprisnotis.py — själva logiken. Hämtar dagens priser från elprisetjustnu.se, letar upp kvarten som täcker nu och räknar om till inkl. 
+elprisnotis.py själva logiken. Hämtar dagens priser från elprisetjustnu.se, letar upp kvarten som täcker nu och räknar om till inkl. 
 moms och skickar till Discord om priset ligger under gränsen.
 
 Flödet
@@ -38,13 +38,13 @@ Inställningar du kan ändra
 Felen vi stötte på
 
 DISCROD i stället för DISCORD. Felstavat hemlighetsnamn. Skriptet hittar då ingen webhook och avbryter med "DISCORDWEBHOOKURL är inte satt". 
-Felet ger inget eget meddelande om namnet — variabeln blir bara tom. Jämför tecken för tecken om det händer igen.
+Felet ger inget eget meddelande om namnet variabeln blir bara tom. Jämför tecken för tecken om det händer igen.
 
 Tidszonen. GitHub Actions kör i UTC, men API:et adresseras med svenskt datum. 
 Vid midnatt svensk tid är det fortfarande dagen innan i UTC, så den gamla koden hämtade fel dygns fil och hittade ingen kvart som täckte "nu" — exitkod 2 och rött kryss. 
 Rättat: skriptet räknar uttryckligen i Europe/Stockholm och provar gårdagens fil som reserv.
 
-Fel URL-format. Första versionen byggde adressen som 2026/12-23SE3.json — med bindestreck. Rätt är 2026/12/23SE3.json, med snedstreck. 
+Fel URL-format. Första versionen byggde adressen som 2026/12-23SE3.json med bindestreck. Rätt är 2026/12/23SE3.json, med snedstreck. 
 Fel format gav 404 varje körning.
 
 Schemat startade inte direkt. Ett nyskapat repo kan vara tyst i upp till ett dygn innan cron triggar. Inget var fel på filen, det var bara fördröjning.
@@ -56,7 +56,7 @@ Så läser du loggen
 Gå till Actions-fliken och klicka på en körning. Under steget "Kolla priset och skicka notis" står en av tre rader:
 
 • SE3 2026-12-23 12:00-12:15: 118.8 öre/kWh inkl. 25% moms (gräns 150) följt av Notis skickad till Discord. → allt fungerar.
-• Samma rad följt av Över gränsen — ingen notis skickas. → också rätt, priset var bara för högt.
+• Samma rad följt av Över gränsen, ingen notis skickas. → också rätt, priset var bara för högt.
 • Hittar ingen kvart som täcker nu... → priset för dagen är inte publicerat än, vanligt vid midnatt. Grön körning, ingen notis.
 
 Att komma ihåg
